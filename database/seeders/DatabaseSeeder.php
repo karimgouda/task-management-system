@@ -17,7 +17,7 @@ class DatabaseSeeder extends Seeder
         $demo = User::factory()->create([
             'name' => 'Karim Gouda',
             'email' => 'dev.karimgouda@gmail.com',
-            'password' => bcrypt('password'),
+            'password' => 'password',
         ]);
 
         $featured = Project::factory()
