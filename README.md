@@ -1,66 +1,118 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Task Management API
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+A RESTful API for managing projects and tasks, built with Laravel 11 and Sanctum.
 
-## About Laravel
+## Features
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+- Token authentication (Sanctum): register, login, logout
+- Projects: CRUD, scoped to the authenticated user, soft deletes
+- Tasks: CRUD nested under a project, filter by status/priority, search by title, soft deletes
+- Dashboard endpoint with project/task totals
+- Authorization via policies (a user can only see/manage their own data)
+- Form Request validation, API Resources, pagination
+- Service layer for business logic (controllers stay thin)
+- Queue job that notifies a project owner when one of their tasks becomes overdue
+- Feature test suite (PHPUnit)
+- OpenAPI 3.0 spec (`openapi.yaml`) and a Postman collection (`postman_collection.json`)
+- Docker Compose setup (app + nginx + mysql + queue worker)
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## Tech stack
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+Laravel 11, PHP 8.2+, Sanctum, MySQL 8.
 
-## Learning Laravel
+## Installation
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+### Option A: Docker
 
-You may also try the [Laravel Bootcamp](https://bootcamp.laravel.com), where you will be guided through building a modern Laravel application from scratch.
+> The Docker config (Dockerfile, docker-compose.yml, entrypoint script) was written and syntax-validated but **not build-tested end-to-end**, since no Docker daemon was available in the environment this was built in. Please report back if `docker compose up` needs any fixes.
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+```bash
+cp .env.example .env
+docker compose up -d --build
+docker compose exec app php artisan migrate --seed
+```
 
-## Laravel Sponsors
+The API is then available at `http://localhost:8000/api`. A queue worker container is already running and will process the overdue-task notification job (see below).
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+### Option B: Local PHP
 
-### Premium Partners
+Requirements: PHP 8.2+, Composer, MySQL (or any Laravel-supported DB).
 
-- **[Vehikl](https://vehikl.com/)**
-- **[Tighten Co.](https://tighten.co)**
-- **[WebReinvent](https://webreinvent.com/)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel/)**
-- **[Cyber-Duck](https://cyber-duck.co.uk)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Jump24](https://jump24.co.uk)**
-- **[Redberry](https://redberry.international/laravel/)**
-- **[Active Logic](https://activelogic.com)**
-- **[byte5](https://byte5.de)**
-- **[OP.GG](https://op.gg)**
+```bash
+composer install
+cp .env.example .env
+php artisan key:generate
+```
 
-## Contributing
+Edit `.env` and point `DB_*` at your database (defaults to MySQL, database `task_management`), then:
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+```bash
+php artisan migrate --seed
+php artisan serve
+```
 
-## Code of Conduct
+The API is now available at `http://localhost:8000/api`.
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+## Demo credentials
 
-## Security Vulnerabilities
+The seeder creates a demo account plus several other users, each with their own projects/tasks (including some overdue ones, to populate the dashboard):
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+```
+email:    dev.karimgouda@gmail.com
+password: password
+```
 
-## License
+## Running tests
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+Feature tests run against an in-memory SQLite database (configured in `phpunit.xml`), independent of whatever DB you configured in `.env`:
+
+```bash
+php artisan test
+```
+
+## The overdue-task notification job (bonus)
+
+`php artisan app:mark-overdue-tasks` finds tasks whose due date has passed (and that haven't been notified yet), and dispatches a queued job that emails the project's owner, then stamps the task so it isn't notified twice. It's scheduled to run hourly (`routes/console.php`).
+
+To run it locally:
+
+```bash
+php artisan app:mark-overdue-tasks   # dispatch notifications for currently-overdue tasks
+php artisan queue:work               # process the queue (or queue:work --stop-when-empty for a one-off run)
+```
+
+Mail is sent via the `log` driver by default, so notifications land in `storage/logs/laravel.log` instead of a real inbox — convenient for reviewing without SMTP setup. To actually run the scheduler continuously, run `php artisan schedule:work` alongside the queue worker.
+
+## API documentation
+
+- [`openapi.yaml`](openapi.yaml) — full OpenAPI 3.0 spec (import into Swagger UI / Redoc / Postman)
+- [`postman_collection.json`](postman_collection.json) — ready-to-import Postman collection. The `base_url` collection variable defaults to `http://localhost:8000/api`; login/register requests auto-save the returned token into the `token` variable, and creating a project/task auto-saves `project_id`/`task_id`.
+
+### Endpoint summary
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/register` | Register a new user |
+| POST | `/api/login` | Log in, get a token |
+| POST | `/api/logout` | Revoke the current token |
+| GET | `/api/user` | Current authenticated user |
+| GET | `/api/dashboard` | Project/task totals for the current user |
+| GET | `/api/projects` | List your projects (paginated) |
+| POST | `/api/projects` | Create a project |
+| GET | `/api/projects/{project}` | View a project |
+| PUT/PATCH | `/api/projects/{project}` | Update a project |
+| DELETE | `/api/projects/{project}` | Delete a project (soft delete, cascades to its tasks) |
+| GET | `/api/projects/{project}/tasks` | List a project's tasks (paginated; `?status=`, `?priority=`, `?search=`) |
+| POST | `/api/projects/{project}/tasks` | Create a task |
+| GET | `/api/projects/{project}/tasks/{task}` | View a task |
+| PUT/PATCH | `/api/projects/{project}/tasks/{task}` | Update a task |
+| DELETE | `/api/projects/{project}/tasks/{task}` | Delete a task |
+
+All routes except register/login require `Authorization: Bearer <token>`.
+
+## Design notes
+
+- **Service layer, no repository layer.** `ProjectService`/`TaskService`/`DashboardService` hold the query/business logic; controllers just validate (via Form Requests), authorize (via policies), and delegate. A repository layer on top of Eloquent was left out intentionally — Eloquent models already are the data-access abstraction, and adding another layer over them here would just be indirection without a corresponding benefit.
+- **Authorization** is enforced by `ProjectPolicy`/`TaskPolicy` (a task's ownership resolves through its project), checked either in the Form Request's `authorize()` method or explicitly in the controller for actions without a body (`show`, `destroy`).
+- **Soft deletes** cascade manually: deleting a project soft-deletes its tasks too (see `Project::booted()`), since a DB-level `ON DELETE CASCADE` wouldn't fire for a soft delete.
+- **Task routes are scoped** (`Route::apiResource('projects.tasks', ...)->scoped(...)`) so a task ID that doesn't belong to the project in the URL 404s, even if both belong to the same user.
